@@ -1,4 +1,5 @@
 __pycache__/
+venv
 *.out
 arsenal/hibot/hibot
 .cmdtest-filter

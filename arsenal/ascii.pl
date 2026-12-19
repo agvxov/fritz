@@ -6,6 +6,10 @@ use strict;
 use warnings;
 use FCGI;
 
+# --- Config
+my $len_max = $ENV{'ASCII_LEN_MAX'} // 15;
+# ---
+
 my $socket_path = "ascii-pl.sock";
 my $socket = FCGI::OpenSocket($socket_path, 5);  # backlog 5
 
@@ -23,8 +27,8 @@ while ($request->Accept() >= 0) {
             goto end;
         }
 
-        if (length $text > 15) {
-            $text = "[ASCII] Input too long (max 15 chars)";
+        if (length $text > $len_max) {
+            $text = "[ASCII] Input too long (max $len_max chars)";
             goto end;
         }
 

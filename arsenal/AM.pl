@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+# This bot, when pinged, echos the hatepasta from "I have no mouth and I must sneed"
+
 use strict;
 use warnings;
 use FCGI;

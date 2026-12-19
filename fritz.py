@@ -43,7 +43,7 @@ def add_polling(interval, arm):
 
 # FCGI process wrapper
 class Fritz_arm:
-	def wait_for_socket(self, sock_path, timeout=0.5, interval=0.05):
+	def wait_for_socket(self, sock_path, timeout=1.5, interval=0.05):
 		deadline = monotonic() + timeout
 		while monotonic() < deadline:
 			if path.exists(sock_path): return True

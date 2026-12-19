@@ -6,3 +6,4 @@ arsenal/hibot/hibot
 tmp-cmdtest*
 .gdb_history
 history.txt
+tell.store

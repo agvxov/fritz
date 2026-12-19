@@ -28,11 +28,16 @@ may suffer the same fate in the future,
 given any tool that supports both IRC and FCGI,
 Fritz could be reimplemented under a day and your bots revived without change.
 
-# FCGI
+## Usage
 As mentioned, FCGI protocol is utilized for inter-process communication,
 however it is used slightly differently than it would be for web development.
 
-Each FCGI program subscribes to one or many events
+FCGI programs compatible with Fritz are called Fritz plugins or arms,
+used interchangeably.
+
+The `arsenal/` directory contains a collection of Fritz plugins.
+
+Each arm subscribes to one or more events
 (instead of corresponding to end points)
 and all of them will be called in the order of registration on said event.
 Examples of events would be `join`, `chan_msg` or `priv_msg`.
@@ -46,7 +51,7 @@ The following environment variables could be defined depending on the event:
 * JOINED (list of currently joined chans)
 * EVENT (name of the event as specifiable to Fritz)
 
-Text of the triggering event is delievered to `stdin`.
+Text of the triggering event is delivered to `stdin`.
 
 The first line of the response is a metadata header for Fritz,
 everything else is the response body.
@@ -56,11 +61,12 @@ If the message body is an empty string, it shall not be posted by Fritz.
 If the header is `!raw`, it signifies that the body is an IRC command that should be executed.
 if the header is `!exit`, Fritz will terminate with 0.
 
-# Usage
+To configure an arm, you would use the environment.
+Arms inherit the environment of the run script at the moment of `add_arm()` being invoked.
+Conventionally these env variables are declared right at the top of the arm,
+and are NOT prefixed by `FRITZ`,
+but are prefixed by something corresponding to the arm name.
+
+There is no Fritz CLI.
 To run a Fritz bot, you need a run script.
-
-There is no Fritz CLI, however a run script could easily implement one.
-
-The commented example `run_script.py` is provided for your information.
-
-The `arsenal/` directory contains a collection of Fritz compatible bot implementations.
+The commented example `example_run_script.py` is provided for your information.

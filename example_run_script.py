@@ -13,9 +13,18 @@ environ["PATH"] += pathsep + str(run_script_path / "arsenal")
 # The name of the program is used to deduce the named socket to communicate through.
 # The choice of whether you would like to run multiple Fritz instances with one arm
 #  or a monolith, is up to you.
+# You would find out what events your arms should subscribe to
+#  by checking the suggestion hopefully commented into the arm
+#  and combining that with your own free will.
 fritz.add_arm("parrot.pl", ['chan_msg']) # Perl script repeating messages
 fritz.add_arm("hate.pl", ['chan_msg'])   # Perl script adding !hate command
 fritz.add_arm("hw.out", ['join'])		 # C hello world program
+
+# The ascii arm has a configuration option that controls how long a message can get.
+# I know this, becaues I opened the ascii arm and it declares that right at the top.
+# Since the FCGI process is exec'd, it inherits the ENV.
+environ["ASCII_LEN_MAX"] = 20
+fritz.add_arm("ascii.pl", ['chan_msg'])
 
 # Construct and run bot.
 # Inverts control.

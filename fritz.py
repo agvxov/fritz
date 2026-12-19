@@ -4,7 +4,7 @@ import atexit
 import signal
 import traceback
 from dataclasses import dataclass, field
-from os import fork, execvp, path, unlink, setpgid, kill, _exit
+from os import fork, execvp, path, unlink, setpgid, kill, waitpid, WNOHANG, _exit
 from time import time, sleep, monotonic
 from fcgi_client import FastCGIClient
 from irc.client import SimpleIRCClient, ServerConnectionError
@@ -43,10 +43,12 @@ def add_polling(interval, arm):
 
 # FCGI process wrapper
 class Fritz_arm:
-    def wait_for_socket(self, sock_path, timeout=1.5, interval=0.05):
+    def wait_for_socket(self, sock_path, timeout=5.0, interval=0.05):
         deadline = monotonic() + timeout
         while monotonic() < deadline:
             if path.exists(sock_path): return True
+            pid, _ = waitpid(self.pid, WNOHANG)
+            if pid != 0: return False
             sleep(interval)
         return False
     def __init__(self, name : str):
@@ -60,9 +62,11 @@ class Fritz_arm:
             except: _exit(1)
         else:
             if not self.wait_for_socket(self.sock_path):
+                try: kill(self.pid, signal.SIGTERM)
+                except ProcessLookupError: pass  # already exited and reaped
                 raise RuntimeError(
                     f"Fritz_arm({self.name!r}): socket {self.sock_path!r} "
-                    f"was not created within timeout (child pid {self.pid})"
+                    f"was not created (child pid {self.pid})"
                 )
             self.client = FastCGIClient(f"unix://{self.sock_path}")
     def request(self, params={}, stdin=b''):

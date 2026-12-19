@@ -1,0 +1,55 @@
+#!/sbin/openrc-run
+# /etc/init.d/fritz-chud
+#
+# Example OpenRC service for a Fritz bot running from a venv.
+# Install:  ln -s /etc/init.d/fritz-chud ... (or copy the file)
+#           rc-update add fritz-chud default
+#           rc-service fritz-chud start
+#
+# Per-instance settings live in /etc/conf.d/fritz-chud. OpenRC reads that
+# file before this script, so the defaults below only apply if it's missing.
+
+description="Fritz IRC bot"
+
+# CHANGE: the project directory. Fritz creates its arm sockets in the working
+# directory, so this must be the directory that contains run_script.py.
+: ${FRITZ_DIR:=/home/anon/Swap/fritz}
+
+# CHANGE: the run script to start.
+: ${FRITZ_SCRIPT:=example_run_script.py}
+
+# CHANGE: the user the bot runs as. Don't run IRC bots as root.
+: ${FRITZ_USER:=anon:anon}
+
+command="${FRITZ_DIR}/venv/bin/python"
+command_args="${FRITZ_SCRIPT}"
+command_user="${FRITZ_USER}"
+command_background="yes"
+directory="${FRITZ_DIR}"
+pidfile="/run/${RC_SVCNAME}.pid"
+
+# Send SIGINT on stop, not SIGTERM.
+# Makes atexit hooks execute expectedly.
+stopsig="INT"
+
+output_log="/var/log/${RC_SVCNAME}.log"
+error_log="/var/log/${RC_SVCNAME}.err"
+
+depend() {
+	need net
+}
+
+start_pre() {
+	if [ ! -x "${FRITZ_DIR}/venv/bin/python" ]; then
+		eerror "no venv at ${FRITZ_DIR}/venv, create it first"
+		return 1
+	fi
+
+	# Make sure the log files exist and belong to the bot user.
+	checkpath -f -o "${FRITZ_USER}" -m 0640 "${output_log}" "${error_log}"
+
+	# Environment for the arms.
+    # You should generally use the run-script, however could be a useful trick for credentials,
+    #  especially given that you source a 600 file, instead of hard coding it like a retard.
+	export TELL_FILE="${FRITZ_DIR}/tell.store"
+}

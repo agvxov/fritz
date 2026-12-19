@@ -4,7 +4,7 @@ import atexit
 import signal
 import traceback
 from dataclasses import dataclass, field
-from os import fork, execvp, path, unlink, setpgid, kill
+from os import fork, execvp, path, unlink, setpgid, kill, _exit
 from time import time, sleep, monotonic
 from fcgi_client import FastCGIClient
 from irc.client import SimpleIRCClient, ServerConnectionError
@@ -54,7 +54,8 @@ class Fritz_arm:
 		self.sock_path = name.replace('.', '-') + ".sock"
 		self.pid = fork()
 		if self.pid == 0:
-			execvp(self.name, f"{name}".split(' '))
+			try: execvp(self.name, f"{name}".split(' '))
+			except: _exit(1)
 		else:
 			if not self.wait_for_socket(self.sock_path):
 				raise RuntimeError(

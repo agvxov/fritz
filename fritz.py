@@ -72,6 +72,9 @@ class Fritz_arm:
     def request(self, params={}, stdin=b''):
         return self.client.request(params, stdin)
 
+def _on_sigterm(signum, frame):
+    raise SystemExit(0)
+
 def my_atexit():
     def unlink_sockets():
         for a in arms:
@@ -119,6 +122,7 @@ class Fritz(SimpleIRCClient):
             context = ssl.create_default_context()
             return context.wrap_socket(sock, server_hostname=server)
 
+        signal.signal(signal.SIGTERM, _on_sigterm)
         atexit.register(my_atexit)
 
         self.nick           = nick

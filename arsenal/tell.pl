@@ -97,13 +97,16 @@ while ($request->Accept() >= 0) {
 
 	if ($body =~ /^\.tell\s+(\S+)\s+(.+)$/s) {
 		my ($to, $msg) = ($1, $2);
-		if (lc($to) eq lc($user)) {
-			push @out, "-- talking to yourself?";
-		}
-		elsif (store_tell($to, $user, $msg)) {
+        # This is a condition we used to have,
+        #  but turned out to be more annoying than useful.
+        # A legitimate usecase is setting a reminder for yourself
+        #  when heading to sleep for the day.
+		#if (lc($to) eq lc($user)) {
+		#	push @out, "-- talking to yourself?";
+		#}
+		if (store_tell($to, $user, $msg)) {
 			push @out, "-- will tell $to when they're back.";
-		}
-		else {
+		} else {
 			push @out, "-- storage error.";
 		}
 	}

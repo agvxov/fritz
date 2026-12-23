@@ -54,9 +54,9 @@ class Fritz_arm:
     def __init__(self, name : str):
         self.name      = name
         self.sock_path = name.replace('.', '-') + ".sock"
-        self.pid = fork()
         try: unlink(self.sock_path)
         except FileNotFoundError: pass
+        self.pid = fork()
         if self.pid == 0:
             try: execvp(self.name, f"{name}".split(' '))
             except: _exit(1)

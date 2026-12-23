@@ -1,36 +1,35 @@
 #!/sbin/openrc-run
-# /etc/init.d/fritz-chud
+# /etc/init.d/fritz
 #
 # Example OpenRC service for a Fritz bot running from a venv.
-# Install:  ln -s /etc/init.d/fritz-chud ... (or copy the file)
-#           rc-update add fritz-chud default
-#           rc-service fritz-chud start
-#
-# Per-instance settings live in /etc/conf.d/fritz-chud. OpenRC reads that
-# file before this script, so the defaults below only apply if it's missing.
+# Install:  cp THISFILE /etc/init.d/fritz
+#           rc-update add fritz default
+#           rc-service fritz start
 
 description="Fritz IRC bot"
 
-# CHANGE: the project directory. Fritz creates its arm sockets in the working
-# directory, so this must be the directory that contains run_script.py.
-: ${FRITZ_DIR:=/home/anon/Swap/fritz}
-
-# CHANGE: the run script to start.
+# CHANGEME:
+#  The run script to start.
 : ${FRITZ_SCRIPT:=example_run_script.py}
 
-# CHANGE: the user the bot runs as. Don't run IRC bots as root.
+# CHANGEME:
+#  The project directory.
+#  Fritz creates its arm sockets in the working directory,
+#   so this must be the directory that contains your run script.
+: ${FRITZ_DIR:=/home/anon/Swap/fritz}
+
+# CHANGEME:
+#  The user the bot runs as.
+#  Do NOT run IRC bots as root.
 : ${FRITZ_USER:=anon:anon}
 
-command="${FRITZ_DIR}/venv/bin/python"
-command_args="${FRITZ_SCRIPT}"
+# We are using a process group to ensure clean service stops.
+command="/usr/bin/setsid"
+command_args="${FRITZ_DIR}/venv/bin/python ${FRITZ_SCRIPT}"
 command_user="${FRITZ_USER}"
 command_background="yes"
 directory="${FRITZ_DIR}"
 pidfile="/run/${RC_SVCNAME}.pid"
-
-# Send SIGINT on stop, not SIGTERM.
-# Makes atexit hooks execute expectedly.
-stopsig="INT"
 
 output_log="/var/log/${RC_SVCNAME}.log"
 error_log="/var/log/${RC_SVCNAME}.err"
@@ -52,4 +51,34 @@ start_pre() {
     # You should generally use the run-script, however could be a useful trick for credentials,
     #  especially given that you source a 600 file, instead of hard coding it like a retard.
 	export TELL_FILE="${FRITZ_DIR}/tell.store"
+}
+
+
+stop() {
+	local pid i=0
+
+	pid=$(cat "${pidfile}" 2>/dev/null) || {
+		ewarn "no pidfile, nothing to stop"
+		return 0
+	}
+
+	ebegin "Stopping Fritz process group ${pid}"
+
+	# One tap:
+    #  Deliver SIGTERM to the daemon (as opposed to the default behaviour SIGKILL).
+    #  The daemon should clean up after itself.
+	kill -TERM -- "${pid}" 2>/dev/null
+
+	# Give the daemon up to 10 seconds to exit cleanly.
+	while kill -0 "${pid}" 2>/dev/null && [ "${i}" -lt 100 ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+
+	# Double tap:
+    #  SIGKILL anything still in the group, nuking any rogue arm.
+	kill -KILL -- "-${pid}" 2>/dev/null
+
+	rm -f "${pidfile}"
+	eend 0
 }

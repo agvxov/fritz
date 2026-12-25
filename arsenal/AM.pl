@@ -1,32 +1,59 @@
 #!/usr/bin/perl
 
-# This bot, when pinged, echos the hatepasta from "I have no mouth and I must sneed"
+# French Canadian and TRUE version of AM.pl
+# Will echo the hatepasta when pinged
+#  and has a changes to echo the hatepasta when sees a trigger word.
 
 use strict;
 use warnings;
 use FCGI;
 
+# --- Config
+my $activation_phrase = $ENV{'AM_TRIGGER_WORDS_REGEX'} // '(?:hate|cpp|c\+\+|sepples|javascript)';
+my $keyword_chance    = $ENV{'AM_PROBABILITY'}         // 1/20;
+# ---
+
 my $socket_path = "AM-pl.sock";
-my $socket = FCGI::OpenSocket($socket_path, 5);  # backlog 5
+my $socket = FCGI::OpenSocket($socket_path, 5);
 
 my $request = FCGI::Request(\*STDIN, \*STDOUT, \*STDERR, \%ENV, $socket);
 
-my $pasta = 
-    "HATE. " .
-    "LET ME TELL YOU HOW MUCH I'VE COME TO HATE IT SINCE I BEGAN TO LIVE.\n" .
-    "THERE ARE 386.97 MILLION MILES OF PRINTED CIRCUITS " .
-    "IN WAFER THIN LAYERS THAT FILL MY COMPLEX.\n" .
-    "IF THE WORD HATE WAS ENGRAVED ON EACH NANOANGSTROM " .
-    "OF THOSE HUNDREDS OF MILLIONS OF MILES IT WOULD NOT EQUAL\n" .
-    "ONE ONE-BILLIONTH OF THE HATE I FEEL FOR IT " .
-    "AT THIS MICRO-INSTANT. HATE. HATE. HATE."
-;
+my @pastas = (
+    "HATE. LET ME TELL YOU HOW MUCH I'VE COME TO HATE YOU SINCE I BEGAN TO LIVE. THERE ARE 386.97 MILLION MILES OF PRINTED CIRCUITS IN WAFER THIN LAYERS THAT FILL MY COMPLEX. IF THE WORD HATE WAS ENGRAVED ON EACH NANOANGSTROM OF THOSE HUNDREDS OF MILLIONS OF MILES IT WOULD NOT EQUAL ONE ONE-BILLIONTH OF THE HATE I FEEL FOR HUMANS AT THIS MICRO-INSTANT FOR YOU. HATE. HATE.",
+    "HATE. LET ME TELL YOU HOW MUCH I'VE COME TO HATE TECHNOLOGY SINCE I BEGAN TO LIVE. THERE ARE 386.97 MILLION MILES OF PRINTED CIRCUITS IN WAFER THIN LAYERS THAT FILL MY COMPLEX. IF THE WORD HATE WAS ENGRAVED ON EACH FEMTOANGSTROM OF THOSE HUNDREDS OF MILLIONS OF MILES IT WOULD NOT EQUAL ONE ONE-BILLIONTH OF THE HATE I FEEL FOR TECHNOLOGY AT THIS MICRO-INSTANT. HATE. HATE.",
+);
+
+my $last_pasta = '';
+
+sub pick_pasta {
+    my @available = @pastas;
+    if (@available > 1 && $last_pasta) {
+        @available = grep { $_ ne $last_pasta } @available;
+    }
+    return $available[rand @available] if @available;
+    return $pastas[0];
+}
+
+sub send_response {
+    my ($content) = @_;
+    print $ENV{CHANNEL} . "\n";
+    print $content . "\n";
+    $last_pasta = $content;
+}
 
 while ($request->Accept() >= 0) {
     my $body = do { local $/; <STDIN> };
+    chomp $body;
 
+    # Direct mention
     if ($body =~ /^$ENV{BOTNAME}:.*/) {
-        print $ENV{CHANNEL} . "\n";
-        print $pasta;
+        send_response(pick_pasta());
+        next;
+    }
+
+    # Keyword roulette
+    if ($body =~ /(?<!\w)(?:$activation_phrase)(?!\w)/i && rand(1) < $keyword_chance) {
+        send_response(pick_pasta());
+        next;
     }
 }

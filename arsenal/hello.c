@@ -4,8 +4,8 @@
 #include <string.h>
 #include <fcgiapp.h>
 
-#define SOCKET_PATH "hw-out.sock"
-const char msg[] = "Hello from C!";
+#define SOCKET_PATH "hello-out.sock"
+const char msg[] = "Hello World!";
 
 int main(void) {
     FCGX_Request request;

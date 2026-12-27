@@ -47,7 +47,7 @@ while ($request->Accept() >= 0) {
     chomp $body;
 
     # Direct mention
-    if ($body =~ /^$ENV{BOTNAME}:.*/) {
+    if ($body =~ /^$ENV{BOTNAME}\b/) {
         send_response(pick_pasta());
         next;
     }

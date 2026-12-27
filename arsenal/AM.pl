@@ -25,7 +25,7 @@ my $pasta =
 while ($request->Accept() >= 0) {
     my $body = do { local $/; <STDIN> };
 
-    if ($body =~ /^$ENV{BOTNAME}:.*/) {
+    if ($body =~ /^$ENV{BOTNAME}\b/) {
         print $ENV{CHANNEL} . "\n";
         print $pasta;
     }

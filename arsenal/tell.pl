@@ -75,7 +75,7 @@ sub fmt_ts ($epoch) {
 
 sub format_tell ($nick, $line) {
     my (undef, $from, $ts, $msg) = split /\t/, $line, 4;
-    return "$nick: <$from\@" . fmt_ts($ts) . "> $msg";
+    return "$nick: \x{03}06<$from\@" . fmt_ts($ts) . ">\x{03}00 $msg";
 }
 
 sub reply ($chan, @lines) {
@@ -105,9 +105,9 @@ while ($request->Accept() >= 0) {
 		#	push @out, "-- talking to yourself?";
 		#}
 		if (store_tell($to, $user, $msg)) {
-			push @out, "-- will tell $to when they're back.";
+			push @out, "\x{03}03-- will tell $to when they're back.";
 		} else {
-			push @out, "-- storage error.";
+			push @out, "\x{03}04-- storage error.";
 		}
 	}
 

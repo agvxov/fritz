@@ -1,10 +1,12 @@
 import ssl
+import sys
 import heapq
 import atexit
 import signal
+import runpy
 import traceback
 from dataclasses import dataclass, field
-from os import fork, execvp, path, unlink, setpgid, kill, waitpid, WNOHANG, _exit
+from os import fork, execvp, path, unlink, setpgid, kill, waitpid, WNOHANG, _exit, environ, pathsep
 from time import time, sleep, monotonic
 from fcgi_client import FastCGIClient
 from irc.client import SimpleIRCClient, ServerConnectionError
@@ -86,6 +88,54 @@ def my_atexit():
     unlink_sockets()
     kill_children()
 
+class Reload(BaseException):
+    """Raised from the SIGHUP handler to unwind out of the reactor loop.
+
+    Derives from BaseException so `except Exception` blocks do not swallow it.
+    """
+
+_serving   = False  # singleton lock for serve() which owns Fritz
+_reloading = False  # reload is in progress; ignore nested SIGHUPs
+_bot       = None   # the live FritzBot
+_bot_key   = None   # identity data of the live connection
+
+def _on_sighup(signum, frame):
+    global _reloading
+    if _reloading:
+        return
+    _reloading = True
+    raise Reload
+
+def _unload_arms(grace=2.0):
+    # Ask every arm to exit, wait up to `grace` seconds in total,
+    # then SIGKILL whatever remains.
+    # Arms are blocked in Accept(), so SIGTERM is the way out.
+    for a in arms:
+        try: kill(a.pid, signal.SIGTERM)
+        except ProcessLookupError: pass
+    deadline = monotonic() + grace
+    for a in arms:
+        while True:
+            try:
+                pid, _ = waitpid(a.pid, WNOHANG)
+            except ChildProcessError:
+                break  # already reaped
+            if pid != 0:
+                break
+            if monotonic() >= deadline:
+                try: kill(a.pid, signal.SIGKILL)
+                except ProcessLookupError: pass
+                try: waitpid(a.pid, 0)
+                except ChildProcessError: pass
+                break
+            sleep(0.05)
+        try: unlink(a.sock_path)
+        except FileNotFoundError: pass
+    arms.clear()
+    for queue in event_queues.values():
+        queue.clear()
+    poll_scheduling_heap.clear()
+
 def handle_event(event : str, data : {}) -> str | None:
     message = ''
 
@@ -116,21 +166,16 @@ def add_arm(name, events=[], poll_interval=None):
     if poll_interval != None:
         add_polling(poll_interval, arm)
 
-class Fritz(SimpleIRCClient):
-    def __init__(self, server, nick, auto_join_list, port=6697, is_ssl=True):
+class FritzBot(SimpleIRCClient):
+    def __init__(self, server, nick, auto_join_list, port, is_ssl):
         def ssl_wrapper(sock):
             context = ssl.create_default_context()
             return context.wrap_socket(sock, server_hostname=server)
 
-        signal.signal(signal.SIGTERM, _on_sigterm)
-        atexit.register(my_atexit)
-
         self.nick           = nick
-        self.auto_join_list = auto_join_list
+        self.auto_join_list = list(auto_join_list)
         self.joined         = []
-
-        if port < 6690:
-            is_ssl = False
+        self.registered     = False
 
         factory = Factory(wrapper=ssl_wrapper) if is_ssl else Factory()
 
@@ -146,7 +191,26 @@ class Fritz(SimpleIRCClient):
             print(f"!! Failed to establish connection: '{e}'.")
             exit(1)
 
-        self.run()
+    def retire(self):
+        """Leave the server. Used when a reload changes the connection identity."""
+        self.connection.disconnect("reconfiguring")
+
+    def set_channels(self, channels):
+        """Bring the joined channels in line with `channels` without reconnecting."""
+        self.auto_join_list = list(channels)
+        if not (self.registered and self.connection.is_connected()):
+            return  # on_welcome will join auto_join_list
+        wanted  = {c.lower(): c for c in channels}
+        current = {c.lower(): c for c in self.joined}
+        for key, name in wanted.items():
+            if key not in current:
+                self.connection.join(name)
+        for key, name in current.items():
+            if key not in wanted:
+                self.connection.part(name)
+
+    def _forget_channel(self, channel):
+        self.joined = [c for c in self.joined if c.lower() != channel.lower()]
 
     # === Privmsg humilation ritual ===
     # The library provided privmsg() is a foot gun:
@@ -220,18 +284,24 @@ class Fritz(SimpleIRCClient):
     # === Common event handlers ===
 
     def on_welcome(self, connection, event):
+        self.registered = True
         for chan in self.auto_join_list: connection.join(chan)
         print(f"-- Fritz online @ {connection.server_address}")
         self.run_irc_event_handler("connect", {})
 
     def on_join(self, connection, event):
-        if event.source.nick == self.nick:
+        if event.source.nick == self.nick and event.target not in self.joined:
             self.joined.append(event.target)
         records = {
             "USERNAME" : event.source.nick,
             "CHANNEL"  : event.target,
         }
         self.run_irc_event_handler("join", records)
+
+    def on_kick(self, connection, event):
+        # NOTE: target is the channel, arguments are [kicked nick, comment]
+        if event.arguments and event.arguments[0] == self.nick:
+            self._forget_channel(event.target)
 
     def on_pubmsg(self, connection, event):
         records = {
@@ -250,6 +320,8 @@ class Fritz(SimpleIRCClient):
         self.run_irc_event_handler("priv_msg", records)
 
     def on_part(self, connection, event):
+        if event.source.nick == self.nick:
+            self._forget_channel(event.target)
         records = {
             "USERNAME" : event.source.nick,
             "CHANNEL"  : event.target,
@@ -262,3 +334,61 @@ class Fritz(SimpleIRCClient):
             "MESSAGE" : event.arguments[0] if event.arguments else "",
         }
         self.run_irc_event_handler("quit", records)
+
+def _dedup_path():
+    # Run scripts typically append PATH.
+    # Without dedup, SIGHUP would make the process very slowly bleed out.
+    entries = environ.get("PATH", "").split(pathsep)
+    environ["PATH"] = pathsep.join(dict.fromkeys(entries))
+
+def Fritz(server, nick, auto_join_list, port=6697, is_ssl=True):
+    # Singleton factory.
+    #
+    # Connects and runs; blocking.
+    # Or reloads state on nested calls; non-blocking.
+    global _bot, _bot_key
+
+    _dedup_path()
+
+    if port < 6690:
+        is_ssl = False
+
+    key = (server, port, nick, is_ssl)
+
+    if _bot is not None and key == _bot_key:
+        _bot.set_channels(auto_join_list)
+    else:
+        if _bot is not None:
+            _bot.retire()
+        _bot = FritzBot(server, nick, auto_join_list, port, is_ssl)
+        _bot_key = key
+
+    if not _serving:
+        caller = sys._getframe(1).f_globals.get("__file__")
+        serve(path.abspath(caller) if caller else None)
+    return _bot
+
+def serve(script):
+    global _serving, _reloading
+    if _serving: return
+    _serving = True
+
+    signal.signal(signal.SIGTERM, _on_sigterm)
+    atexit.register(my_atexit)
+
+    if script is None:
+        _bot.run()
+        return
+
+    signal.signal(signal.SIGHUP, _on_sighup)
+    while True:
+        try:
+            _bot.run()
+            return
+        except Reload:
+            pass
+        _unload_arms()
+        try:
+            runpy.run_path(script, run_name="fritz_script")
+        finally:
+            _reloading = False

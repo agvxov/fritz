@@ -70,3 +70,11 @@ but are prefixed by something corresponding to the arm name.
 There is no Fritz CLI.
 To run a Fritz bot, you need a run script.
 The commented example `example_run_script.py` is provided for your information.
+
+Fritz interprets SIGHUP as a configuration reload request.
+It will:
+* unload the arms
+* re-execute the run script it was launched with
+* load the specified arms
+* keep the established connection if connection data has not changed, reconnect otherwise
+* join and part as needed according to the fresh channel list
